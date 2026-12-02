@@ -1,0 +1,29 @@
+# An example of the systemd user unit `ticket-desk service install` writes for you at
+# ~/.config/systemd/user/ticket-desk.service. You only need this if you would rather install
+# it by hand: replace the three paths below, then
+#   systemctl --user daemon-reload && systemctl --user enable --now ticket-desk
+# and watch it with
+#   journalctl --user -u ticket-desk -f
+#
+# Edit the env file, not this unit. Changes to projects.json need a restart.
+[Unit]
+Description=Ticket desk (Slack -> Claude Code on this PC)
+After=network-online.target graphical-session.target
+Wants=network-online.target
+# A missing or wrong token is a configuration fault, not something to retry forever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/ticket-desk/env
+# This PATH has to contain node, git and claude. `echo $PATH` in your own terminal shows
+# what you are using; the installer copies that.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/dev/projects/ticket-desk
+ExecStart=/usr/bin/node daemon.mjs
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

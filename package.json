@@ -1,0 +1,23 @@
+{
+  "name": "ticket-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Linear tickets and Slack messages become Claude Code sessions on your own computer, started only by you.",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "ticket-desk": "bin/ticket-desk.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node daemon.mjs"
+  },
+  "license": "MIT",
+  "homepage": "https://thisisluke.dev/ticket-desk/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/This-is-Luke/ticket-desk-public.git"
+  }
+}
