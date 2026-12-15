@@ -106,6 +106,7 @@ At the top level of a channel, rather than in a thread:
 | `push` | Shows the branch, where it is going and the commits, and asks you to confirm. See *Pushing* below. |
 | `card LEO-52` | Brings up the card for a ticket that belongs to this project, so you can press Start on it. |
 | `plan: <what you want>` | Turns requirements into a list of tickets for you to approve. See *From requirements to tickets* below. |
+| `note: <your note>` | Only when notes are turned on. A model on your computer picks the tasks out of the note and posts each as a card to start or dismiss. Nothing starts by itself. See *Notes* below. |
 | anything else | Starts a new session with that message as the request. |
 
 Each of these is the whole message or it is not that command. `git status` is a command;
@@ -246,6 +247,23 @@ The new tickets do not flood the channel with cards. When you want to work on on
 
 A project needs a Linear home for this (the `intake` setting), because that is where the
 tickets go.
+
+## Notes
+
+When notes are turned on, start a message with `note:` and type the note as it comes, chatter
+and all. A language model on your computer picks out the tasks, and each becomes a card in the
+channel with **Start work** and **Dismiss**, quoting the words of your note it came from. A card
+whose quote cannot be found in your note is marked **Unverified**. If the model cannot be
+reached, takes too long or answers with something unusable, the desk says so in the note's
+thread and makes no cards. Notes can also be dropped into a folder as `.txt` or `.md` files.
+
+A note card is started like any other card, but it names no Linear or Jira ticket, so nothing
+moves on a tracker and `failed` does not apply. Turning notes on, the settings and the folder are
+in [notes.md](notes.md).
+
+Typed notes only. Speaking a note from your phone, recording a long call and pulling tasks out of
+it, handing work to other people, and a record of who approved what are SRP Clave:
+https://thisisluke.dev/#srp-clave
 
 ## Linear follows along
 
