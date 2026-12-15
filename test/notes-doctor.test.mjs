@@ -62,6 +62,11 @@ describe('daemon wiring: notes', () => {
     const start = source.slice(source.indexOf("route.kind === 'note-start'"))
     assert.match(start.slice(0, 1200), /await converse\(project, route\.threadTs/)
   })
+  it('answers a press on a card whose record is gone, rather than doing nothing', () => {
+    const start = source.slice(source.indexOf("route.kind === 'note-start'"))
+    assert.match(start.slice(0, 600), /store\.getNote\(route\.identifier\)\?\.projectId !== project\.id/)
+    assert.match(start.slice(0, 600), /out of date/)
+  })
   it('runs a note session as one that is not tied to a tracker', () => {
     assert.match(source, /noteFromThread\(project, threadTs\)/)
     assert.match(source, /buildNotePrompt\(/)

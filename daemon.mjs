@@ -1798,6 +1798,12 @@ async function onInteraction(payload) {
     return
   }
   if (route.kind === 'note-start') {
+    // A card whose record this computer no longer holds (the desk keeps the newest notes only),
+    // or one made for another project, would otherwise be a press that does nothing.
+    if (store.getNote(route.identifier)?.projectId !== project.id) {
+      await settleCard(project, payload, ':warning: This card is out of date, so nothing was started. Post the note again to card it afresh.')
+      return
+    }
     // The same path every Start takes. `converse` reads the task from this computer's own
     // record of the card, and settles the card only once it has accepted the request.
     const model = chosenModel(payload, config.projects.models)
