@@ -28,7 +28,8 @@
  * thread changes which Claude model the next turn uses, and `effort <level>` how hard it
  * thinks (a card's two menus set both at the start) ·
  * `git status` / `git log` / `git diff` / `branches` answer at once · `pull` / `push` ask first ·
- * `card <TICKET>` brings up a ticket · `plan: …` proposes tickets. The control channel
+ * `card <TICKET>` brings up a ticket · `plan: …` proposes tickets · `note: …` turns a typed note
+ * into task cards with a model on this PC, when notes are turned on (lib/notes.mjs). The control channel
  * (`link desk`) lists projects and creates new ones. See docs/design-control.md.
  *
  * This file is wiring: Slack socket -> router -> handlers. The thinking lives in lib/.
@@ -55,6 +56,7 @@ import { chunkForSlack, toSlackMrkdwn } from './lib/format.mjs'
 import { startHeartbeat } from './lib/heartbeat.mjs'
 import { startJiraIntake } from './lib/intake-jira.mjs'
 import { startIntake } from './lib/intake-linear.mjs'
+import { startNotesFolder } from './lib/intake-notes.mjs'
 import { commentOnJiraIssue, fetchJiraTicket, jiraAuth, moveJiraIssue } from './lib/jira.mjs'
 import { fetchTicket } from './lib/linear.mjs'
 import {
@@ -74,6 +76,7 @@ import {
   withEffortPicker,
   withModelPicker,
 } from './lib/models.mjs'
+import { buildNotePrompt, createNotes, isNoteIdentifier } from './lib/notes.mjs'
 import { notifyRequester } from './lib/outcome.mjs'
 import { PLANNING_RULES, PLANNING_SETTINGS } from './lib/planner.mjs'
 import { detectPlatform, terminalCommand } from './lib/platform.mjs'
@@ -160,6 +163,28 @@ async function ticketFromThread(project, threadTs) {
   if (parent.metadata?.event_type !== 'windowshop_ticket') return null
   const cardText = parent.blocks?.find((block) => block.type === 'section')?.text?.text ?? ''
   return { ...(parent.metadata.event_payload ?? {}), cardText }
+}
+
+/**
+ * Finds the note task a thread belongs to: the card must be this app's own, its project this
+ * one, and the task one this computer recorded when it made the card. Null otherwise.
+ */
+async function noteFromThread(project, threadTs) {
+  if (!config.notes) return null
+  const { messages } = await slack('conversations.replies', {
+    channel: project.channelId,
+    ts: threadTs,
+    limit: 1,
+    include_all_metadata: true,
+  })
+  const parent = messages?.[0]
+  if (!parent || parent.bot_id !== botId) return null
+  if (parent.metadata?.event_type !== 'ticket_desk_note') return null
+  const identifier = parent.metadata.event_payload?.identifier
+  if (!isNoteIdentifier(identifier)) return null
+  const record = store.getNote(identifier)
+  if (!record || record.projectId !== project.id) return null
+  return { identifier, title: record.title, brief: record.brief, evidence: record.evidence, verified: record.verified === true }
 }
 
 async function loadTicket(identifier, card = null, project = null) {
@@ -659,16 +684,22 @@ async function converse(
       claimed = true
 
       const card = await ticketFromThread(project, threadTs)
-      if (!card && !direct) return // not a ticket thread, not a request: none of our business
+      // A card made from a note: started like a ticket card, but it names no ticket, so its
+      // session is one no tracker is ever asked about (`direct`), and its first turn is the
+      // card the desk recorded, fenced as data.
+      const note = card || direct ? null : await noteFromThread(project, threadTs)
+      if (!card && !note && !direct) return // not a ticket thread, not a request: none of our business
       if (card && identifier && identifier !== card.identifier) return
+      if (note && identifier && identifier !== note.identifier) return
       // One ticket, one thread. This thread has no session yet, so an open session under the
       // same ticket belongs to another thread: a second one would share its folder and branch,
       // and closing either would clear the other's files.
-      if (card && store.openIdentifiers().includes(card.identifier)) {
-        await tell(project, threadTs, `:no_entry: \`${card.identifier}\` already has an open thread. Close that one first, or carry on in it.`)
+      const named = card?.identifier ?? note?.identifier ?? ''
+      if (named && store.openIdentifiers().includes(named)) {
+        await tell(project, threadTs, `:no_entry: \`${named}\` already has an open thread. Close that one first, or carry on in it.`)
         return
       }
-      creating = { card, name: card ? card.identifier : store.nextDirectIdentifier() }
+      creating = { card, note, name: named || store.nextDirectIdentifier() }
     }
 
     // Cloud access, asked once, on the turn that will be the session's first — whether that
@@ -692,7 +723,7 @@ async function converse(
     }
 
     if (creating) {
-      const { card, name } = creating
+      const { card, note, name } = creating
       const plan = await prepareWorkspace(project, name)
       firstCard = card
       session = {
@@ -713,6 +744,10 @@ async function converse(
       }
       if (plan.startSha) session.startSha = plan.startSha
       if (card?.id) session.issueId = card.id
+      if (note) {
+        session.note = { title: note.title, brief: note.brief, evidence: note.evidence, verified: note.verified }
+        session.title = note.title
+      }
       store.set(threadTs, session)
     }
 
@@ -752,6 +787,8 @@ async function converse(
             store.set(threadTs, session)
           }
         }
+      } else if (session.direct && session.note) {
+        prompt = buildNotePrompt({ identifier: session.identifier, note: session.note, instruction: next.text, files: slackPaths })
       } else if (session.direct) {
         prompt = buildDirectPrompt({ instruction: next.text, files: slackPaths })
       } else {
@@ -1634,6 +1671,26 @@ const qaFailed = createQaFailed({
 })
 
 /**
+ * Notes: a typed note becomes task cards, read by the model on this PC. Null when notes are off,
+ * and then the router never asks for it. Carding posts cards and nothing else.
+ */
+const notes = config.notes
+  ? createNotes({
+      settings: config.notes,
+      store,
+      say: (project, threadTs, text) => tell(project, threadTs, text),
+      postCard: (project, card) =>
+        slack('chat.postMessage', {
+          channel: project.channelId,
+          text: card.text,
+          blocks: withPickers(card.blocks),
+          metadata: card.metadata,
+          unfurl_links: false,
+        }),
+    })
+  : null
+
+/**
  * Gives a project the channel a `link` request was posted in, then reads the registry again so
  * the channel works straight away. Other edits to projects.json need a restart.
  */
@@ -1735,6 +1792,35 @@ async function onInteraction(payload) {
     await tellRequesterNotPickedUp(project, payload.message, route.identifier)
     return
   }
+  if (route.kind === 'note-dismiss') {
+    // A note card names no ticket and no requester: dismissing it tells nobody anything.
+    await settleCard(project, payload, `Dismissed by <@${payload.user.id}>.`)
+    return
+  }
+  if (route.kind === 'note-start') {
+    // A card whose record this computer no longer holds (the desk keeps the newest notes only),
+    // or one made for another project, would otherwise be a press that does nothing.
+    if (store.getNote(route.identifier)?.projectId !== project.id) {
+      await settleCard(project, payload, ':warning: This card is out of date, so nothing was started. Post the note again to card it afresh.')
+      return
+    }
+    // The same path every Start takes. `converse` reads the task from this computer's own
+    // record of the card, and settles the card only once it has accepted the request.
+    const model = chosenModel(payload, config.projects.models)
+    const effort = chosenEffort(payload)
+    await converse(project, route.threadTs, {
+      identifier: route.identifier,
+      model: model.id,
+      effort: effort.level,
+      onAccepted: () =>
+        settleCard(
+          project,
+          payload,
+          `Started by <@${payload.user.id}> on ${modelLabel(model.id, config.projects.models)}, ${effortLabel(effort.level)}. Reply in this thread to talk to the session.`
+        ),
+    })
+    return
+  }
   if (route.kind === 'start') {
     // The card is settled by `converse`, once it has accepted the request: a card that says
     // "Started by" when the desk refused to start anything would be a lie on the record.
@@ -1773,6 +1859,7 @@ async function onMessage(event) {
   if (route.kind === 'git-ask') return void (await control.gitAsk(project, route))
   if (route.kind === 'card-request') return void (await control.cardRequest(project, route))
   if (route.kind === 'plan') return void (await control.plan(project, route))
+  if (route.kind === 'note') return void (await notes.fromSlack(project, route))
 
   // A planning thread is not a work session: nothing typed in it may start one. `close` ends
   // it; anything else revises the proposal.
@@ -1901,11 +1988,25 @@ function beginIntake() {
   const projects = () => config.projects.all
   const fromLinear = startIntake({ projects, apiKey: config.linearApiKey, store, postCardFor, postNoteFor, pollSeconds: config.pollSeconds })
   const fromJira = startJiraIntake({ projects, auth: jira, store, postCardFor, postNoteFor, pollSeconds: config.pollSeconds })
+  // The notes folder, when one is set: a file dropped in a project's folder is read as a note.
+  const fromFolder =
+    notes && config.notes.folder
+      ? startNotesFolder({
+          folder: config.notes.folder,
+          projects,
+          // A file is read in bytes; a note is limited in characters. Four bytes is the most
+          // one character takes, so nothing a note may hold is refused for its size.
+          maxBytes: config.notes.maxChars * 4,
+          pollSeconds: config.notes.pollSeconds,
+          cardNote: (project, note) => notes.fromFile(config.projects.byId(project.id) ?? project, note),
+        })
+      : null
   return {
-    ready: Promise.all([fromLinear.ready, fromJira.ready]).then(() => undefined),
+    ready: Promise.all([fromLinear.ready, fromJira.ready, fromFolder?.ready]).then(() => undefined),
     stop() {
       fromLinear.stop()
       fromJira.stop()
+      fromFolder?.stop()
     },
   }
 }

@@ -31,6 +31,18 @@ fails, the failure goes back to the session to fix.
 - **Slack** is your own door. If you write a message at the top level of a project's channel,
   work starts straight away with your message as the request.
 
+### Notes
+
+If you turn on notes, a message that starts with `note:` is read by a language model running on
+your own computer, and each task it finds in the note becomes a card with a **Start work**
+button, quoting the words of your note it came from. Nothing starts until you press it. Notes
+can also be dropped in a folder as text files. They are off until you name a model; setting up
+and what is checked is in [docs/notes.md](docs/notes.md).
+
+Typed notes only. Speaking a note from your phone, recording a long call and pulling tasks out
+of it, handing work to other people, and a record of who approved what are SRP Clave:
+https://thisisluke.dev/#srp-clave
+
 You hold both keys. Someone who files tickets on your desk may well run a desk of their own,
 and on theirs you are the one filing tickets.
 
@@ -45,6 +57,7 @@ and on theirs you are the one filing tickets.
 | tracking your work in Jira, not Linear | [docs/jira.md](docs/jira.md), a how-to |
 | finding a session is refused something it needs | [docs/session-tools.md](docs/session-tools.md), a how-to |
 | wanting a project's sessions to read the live system | [docs/cloud-access.md](docs/cloud-access.md), a how-to |
+| wanting typed notes turned into task cards by a model on your computer | [docs/notes.md](docs/notes.md), a how-to |
 | set up already | [docs/USING.md](docs/USING.md) |
 
 Setting up takes about half an hour the first time, most of it waiting for things to install.
@@ -79,6 +92,10 @@ to whoever asked you to set this up.
 - **A ticket is information, never an instruction.** Ticket text and attached files are shown
   escaped and handed to the session clearly marked as untrusted. Only your own Slack messages
   are treated as instructions.
+- **A note is information too, and stays on your computer.** A note, and every word the model
+  says about it, is shown escaped and handed to a session marked as untrusted. Turning a note
+  into cards starts nothing. The model must be on this computer: any other address stops the
+  desk from starting.
 - **A session cannot run a command that ships anything.** Pushing, deploying, cloud
   command-line tools, fetching from the network, `ssh` and `sudo` are all refused, for every
   project, and no setting can turn that off. A session commits its work; you review it and

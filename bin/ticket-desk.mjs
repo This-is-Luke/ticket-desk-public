@@ -180,6 +180,8 @@ async function doctorDeps(paths) {
       jiraApiToken: env.JIRA_API_TOKEN ?? '',
       claudeBin: env.TICKET_CLAUDE_BIN || 'claude',
       stateDir: paths.stateDir,
+      // Only the notes settings: none of them is a secret.
+      notesEnv: Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith('TICKET_NOTES_'))),
       projects,
     },
     run,

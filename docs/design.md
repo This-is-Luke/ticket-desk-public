@@ -98,6 +98,19 @@ Slack app; a requester for one desk can be the approver of another.
 8. **WindowShop keeps working unchanged.** With no `projects.json`, the legacy env variables
    describe exactly one project and behaviour is what it was before this repo existed.
 
+### Notes
+
+A third way in, off unless `TICKET_NOTES_MODEL` is set. `note: …` from an approver at the top
+of a project's channel (or a file in that project's notes folder) goes to a model on this
+computer, which answers with `{ items: [{ title, brief, evidence }] }` against a JSON schema.
+The reply is checked here, not trusted: off-shape refuses the whole note, more than the limit is
+cut and said, and `evidence` is shown as a quotation only when those words are in the note.
+Each item is recorded in the store (`NOTE-n`) and posted as a card whose buttons carry only that
+identifier; Start reads the desk's own record, never the card. Carding starts nothing
+(invariant 1). The note and the reply are untrusted (invariant 2): escaped on the card, fenced
+as `<untrusted-note>` in the first prompt. A note session is `direct`: no tracker is read,
+moved or written on. Every failure is a reply in Slack saying the note was not carded and why.
+
 ## Layout
 
 ```
@@ -110,6 +123,8 @@ lib/store.mjs              sessions, counters, intake cursors on disk           
 lib/sessions.mjs           a thread's project, in-place holding, report cut, reopening  (integrator)
 lib/intake-linear.mjs      poll intake: new Linear tickets -> cards                  (A2)
 lib/card.mjs               the ticket card (blocks + metadata)                       (A2)
+lib/notes.mjs              notes: settings, local model call, reply check, note cards, carding flow
+lib/intake-notes.mjs       the notes folder: dropped files -> notes
 lib/linear.mjs             Linear GraphQL: ticket, new issues, comment               (A2)
 lib/outcome.mjs            what the requester is told on their ticket                (A2)
 lib/profile.mjs            session permission profiles                               (A3)
@@ -143,6 +158,10 @@ Existing variables keep their meaning. New or changed:
 | `TICKET_STATE_DIR` | Default `~/.local/state/ticket-desk` when there is a projects file. A legacy desk (no projects file) keeps `~/.local/state/windowshop-ticket-desk`, because moving it would orphan its open sessions and its archive (invariant 8). |
 | `TICKET_POLL_SECONDS` | Poll interval for `poll` intake. Default 30, minimum 10. |
 | `TICKET_ATTACHMENT_DAY_MAX_MB` | Most one project's tickets may copy onto this computer in a day, across every ticket. Default 500. A card's files are fetched with nobody acting, and the Linear door is open to the whole workspace. |
+| `TICKET_NOTES_MODEL` | Optional. Names a model on a local Ollama-compatible server and turns notes on (`lib/notes.mjs`, `docs/notes.md`). Unset, notes are off and `note:` is an ordinary message. |
+| `TICKET_NOTES_URL` | Default `http://127.0.0.1:11434`. Must be loopback (`127.0.0.1`, `::1`, `localhost`); anything else is refused at load (invariant 4). |
+| `TICKET_NOTES_MAX_CHARS`, `TICKET_NOTES_MAX_ITEMS`, `TICKET_NOTES_TIMEOUT_SECONDS` | Defaults 4000, 5 and 120. The first two are capped at 20000 and 20. |
+| `TICKET_NOTES_DIR` | Optional absolute path. `.txt` and `.md` files in `<dir>/<project-id>/` are read as notes for that project. Any notes setting without `TICKET_NOTES_MODEL` is refused. |
 | `SLACK_CHANNEL_ID`, `TICKET_REPO_DIR`, `TICKET_WORKTREE_ROOT`, `TICKET_BASE_BRANCH` | Legacy. Required only when there is no projects file; then they define the single project `default`. |
 
 ### `projects.json`
